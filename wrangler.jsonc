@@ -5,5 +5,18 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS"
-  }
+  },
+  // The parrotheadscruise.com database: the board admin reads its gifts and shop orders (never writes them)
+  // and keeps its own cfc_* tables there. Sign-in uses the same admin accounts.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "phc",
+      "database_id": "9e1af854-0dd2-480e-8040-3796d0468c5e"
+    }
+  ],
+  // Private storage for board documents and expense receipts (signed-in board members only, never public).
+  "r2_buckets": [
+    { "binding": "DOCS", "bucket_name": "cfc-documents" }
+  ]
 }

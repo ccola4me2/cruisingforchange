@@ -1,9 +1,23 @@
-// Pages come straight from public/. This script only adds the mail side:
+import { handleApi } from "./admin.js";
+
+// Pages come straight from public/. /api/* is the board admin (src/admin.js). The mail side:
 // every message to an @cruisingforchange.org address that Email Routing
 // sends here is forwarded to each inbox in the FORWARD_TO secret
 // (comma separated, each one verified under Email Routing > Destination addresses).
 export default {
   async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/")) {
+      try {
+        return await handleApi(request, env, url);
+      } catch (err) {
+        console.log(`api error ${url.pathname}: ${err && err.stack}`);
+        return new Response(JSON.stringify({ error: "server_error" }), {
+          status: 500,
+          headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+        });
+      }
+    }
     return env.ASSETS.fetch(request);
   },
 

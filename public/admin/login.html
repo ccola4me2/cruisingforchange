@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Board sign in | Cruising for Change</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" type="image/png" href="/assets/img/favicon.png">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/admin.css">
+</head>
+<body>
+<div class="login">
+  <img src="/assets/img/cfc-logo-transparent.png" alt="Cruising for Change">
+  <h1>Board sign in</h1>
+  <p class="lede">Use the same email and password as the parrotheadscruise.com admin.</p>
+  <form id="f">
+    <div><label for="email">Email</label><input id="email" type="email" autocomplete="username" required></div>
+    <div><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required></div>
+    <button type="submit" id="go">Sign in</button>
+    <div class="msg err" id="m" role="alert"></div>
+  </form>
+  <p class="hint" style="margin-top:1.2rem;text-align:center;">Forgot it? Reset it on the parrotheadscruise.com admin sign-in page, then use the new one here.</p>
+</div>
+<script>
+  const f = document.getElementById('f');
+  const m = document.getElementById('m');
+  fetch('/api/me').then((r) => r.json()).then((d) => { if (d.user) location.replace('/admin/'); }).catch(() => {});
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    m.textContent = '';
+    const go = document.getElementById('go');
+    go.disabled = true;
+    try {
+      const r = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: document.getElementById('email').value, password: document.getElementById('pw').value }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) return location.replace('/admin/');
+      m.textContent = d.error === 'not_board'
+        ? 'That account is not on the Cruising for Change board list.'
+        : d.error === 'invalid_credentials' ? 'That email and password do not match.' : 'Could not sign in. Try again in a minute.';
+    } catch {
+      m.textContent = 'Could not reach the server. Check your connection.';
+    }
+    go.disabled = false;
+  });
+</script>
+</body>
+</html>

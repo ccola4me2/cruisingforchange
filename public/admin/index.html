@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Board admin | Cruising for Change</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" type="image/png" href="/assets/img/favicon.png">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/admin.css">
+</head>
+<body>
+<div class="bar">
+  <a class="brand" href="#overview"><img src="/assets/img/cfc-logo-transparent.png" alt="">Cruising for Change <span>Board</span></a>
+  <nav class="tabs">
+    <a href="#overview" data-tab="overview">Overview</a>
+    <a href="#gifts" data-tab="gifts">Gifts</a>
+    <a href="#sales" data-tab="sales">Shop sales</a>
+    <a href="#expenses" data-tab="expenses">Expenses</a>
+    <a href="#documents" data-tab="documents">Documents</a>
+    <a href="/" target="_blank" rel="noopener">View site</a>
+  </nav>
+  <div class="who" id="who"></div>
+</div>
+
+<div class="wrap">
+  <div class="row" id="yearRow">
+    <label class="check" for="year">Year <select id="year" style="width:auto;margin-left:0.4rem;"></select></label>
+    <label class="check"><input type="checkbox" id="withTest"> Include test gifts and orders</label>
+  </div>
+
+  <!-- Overview -->
+  <section data-pane="overview" hidden>
+    <h1>Overview</h1>
+    <p class="lede">Money in and out for the year. Gifts and shop sales come from parrotheadscruise.com; expenses are what you enter on the Expenses tab.</p>
+    <div class="grid grid-4" id="ovCards"></div>
+    <div class="grid grid-2">
+      <div class="card"><h2>Expenses by category</h2><div id="ovCats"></div></div>
+      <div class="card"><h2>Good to know</h2><div id="ovNotes" class="hint"></div></div>
+    </div>
+  </section>
+
+  <!-- Gifts -->
+  <section data-pane="gifts" hidden>
+    <div class="row"><h1 class="grow">Gifts</h1><a class="btn ghost" id="giftsCsv" href="#">Download CSV</a></div>
+    <p class="lede">Gifts made on the Donate page and paid through Stripe. Received includes any card fee the donor chose to cover.</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Date</th><th>Donor</th><th class="num">Gift</th><th class="num">Received</th><th class="num">Refunded</th><th class="num">Net</th><th>Status</th><th>Note</th></tr></thead>
+      <tbody id="giftsBody"></tbody><tfoot id="giftsFoot"></tfoot>
+    </table></div>
+  </section>
+
+  <!-- Shop sales -->
+  <section data-pane="sales" hidden>
+    <div class="row"><h1 class="grow">Shop sales</h1><a class="btn ghost" id="salesCsv" href="#">Download CSV</a></div>
+    <p class="lede">Orders from the Drifters Shop. Paid orders are sales. Pre-orders are reserved and not paid yet, so they are not sales until they are paid.</p>
+    <h2>Sales tax by month</h2>
+    <p class="hint" style="margin-top:-0.3rem;">For the Florida sales tax return (DR-15): paid orders by the month they were paid. Florida sales are pickups and orders shipped to Florida; orders shipped to other states are exempt. Test orders are never counted here.</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Month</th><th class="num">Orders</th><th class="num">Gross sales</th><th class="num">Exempt (out of state)</th><th class="num">Taxable</th><th class="num">Tax collected</th><th class="num">Refunded</th></tr></thead>
+      <tbody id="taxBody"></tbody>
+    </table></div>
+    <h2>Orders</h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Date</th><th>Customer</th><th>Items</th><th>Delivery</th><th class="num">Items</th><th class="num">Shipping</th><th class="num">Tax</th><th>Status</th></tr></thead>
+      <tbody id="salesBody"></tbody>
+    </table></div>
+  </section>
+
+  <!-- Expenses -->
+  <section data-pane="expenses" hidden>
+    <div class="row"><h1 class="grow">Expenses</h1><a class="btn ghost" id="expCsv" href="#">Download CSV</a><button id="expNew">Add an expense</button></div>
+    <p class="lede">What the charity pays for, with the receipt. If a board member paid it and is not being paid back, pick "Paid by a board member as a gift": it then counts as a gift to the charity as well as an expense.</p>
+    <div class="card" id="expFormCard" hidden style="margin-bottom:1.2rem;">
+      <h2 id="expFormTitle">Add an expense</h2>
+      <form id="expForm" class="form">
+        <input type="hidden" name="id">
+        <div><label>Date paid</label><input type="date" name="spent_on" required></div>
+        <div><label>Paid to</label><input name="payee" placeholder="Florida Department of State" required></div>
+        <div><label>Category</label><select name="category" required></select></div>
+        <div><label>Amount ($)</label><input name="amount" inputmode="decimal" placeholder="70.00" required></div>
+        <div><label>How it was paid</label><select name="paid_how" required></select></div>
+        <div id="paidByWrap"><label>Board member who paid</label><input name="paid_by" placeholder="Lori Judd"></div>
+        <div class="wide"><label>Note</label><textarea name="note" placeholder="What it was for"></textarea></div>
+        <div class="wide"><label>Receipt (PDF or picture, up to 25 MB)</label><input type="file" name="receipt" accept=".pdf,image/*"><div class="hint" id="expReceiptNow"></div></div>
+        <div class="wide row" style="margin:0;"><button type="submit" id="expSave">Save</button><button type="button" class="ghost" id="expCancel">Cancel</button></div>
+        <div class="wide msg" id="expMsg" role="alert"></div>
+      </form>
+    </div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Date</th><th>Paid to</th><th>Category</th><th class="num">Amount</th><th>How it was paid</th><th>Receipt</th><th></th></tr></thead>
+      <tbody id="expBody"></tbody><tfoot id="expFoot"></tfoot>
+    </table></div>
+  </section>
+
+  <!-- Documents -->
+  <section data-pane="documents" hidden>
+    <div class="row"><h1 class="grow">Documents</h1><button id="docNew">Upload a document</button></div>
+    <p class="lede">Private files for the board: filings, letters, minutes, agreements, statements. Only board members who sign in here can open them.</p>
+    <div class="card" id="docFormCard" hidden style="margin-bottom:1.2rem;">
+      <h2>Upload a document</h2>
+      <form id="docForm" class="form">
+        <div class="wide"><label>File (up to 25 MB)</label><input type="file" name="file" required></div>
+        <div><label>Title</label><input name="title" placeholder="IRS determination letter"></div>
+        <div><label>Folder</label><select name="folderPick"></select></div>
+        <div id="newFolderWrap" hidden><label>New folder name</label><input name="newFolder" placeholder="Shop"></div>
+        <div><label>Date on the document</label><input type="date" name="doc_date"></div>
+        <div class="wide"><label>Note</label><textarea name="note"></textarea></div>
+        <div class="wide row" style="margin:0;"><button type="submit" id="docSave">Upload</button><button type="button" class="ghost" id="docCancel">Cancel</button></div>
+        <div class="wide msg" id="docMsg" role="alert"></div>
+      </form>
+    </div>
+    <div id="docList"></div>
+  </section>
+</div>
+
+<script src="/js/admin.js"></script>
+</body>
+</html>
