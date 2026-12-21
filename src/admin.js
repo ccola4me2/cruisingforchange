@@ -26,6 +26,9 @@ export const CATEGORIES = [
 ];
 export const PAID_HOW = ['Charity account', 'Paid by a board member as a gift', 'Paid by a board member, to be repaid'];
 export const FOLDERS = ['Legal and filings', 'Board', 'Receipts and bank'];
+// Gifts entered by hand (anything that did not come through the Donate page and Stripe).
+export const GIFT_METHODS = ['Check', 'Cash', 'Zelle, Venmo or PayPal', 'Bank transfer', 'Card (not through the website)', 'In-kind (goods or services)', 'Other'];
+export const INKIND = GIFT_METHODS[5];
 
 // ---------- helpers ----------
 function json(obj, status = 200, headers) {
@@ -139,6 +142,26 @@ export async function ensureSchema(db) {
         created_at INTEGER NOT NULL,
         updated_at INTEGER
       )`,
+      `CREATE TABLE IF NOT EXISTS cfc_gifts (
+        id TEXT PRIMARY KEY,
+        received_on TEXT NOT NULL,
+        donor_name TEXT NOT NULL,
+        donor_email TEXT,
+        donor_phone TEXT,
+        donor_address TEXT,
+        amount_cents INTEGER NOT NULL,
+        method TEXT NOT NULL,
+        reference TEXT,
+        inkind_desc TEXT,
+        purpose TEXT,
+        acknowledged_on TEXT,
+        note TEXT,
+        file_key TEXT,
+        file_name TEXT,
+        created_by TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER
+      )`,
       `CREATE TABLE IF NOT EXISTS cfc_documents (
         id TEXT PRIMARY KEY,
         folder TEXT NOT NULL,
@@ -207,16 +230,126 @@ async function logout(request, env) {
 const GIFT_TEST = `(mode IS NULL OR mode <> 'live')`;
 const ORDER_TEST = `(mode = 'test' OR res_number LIKE '999%')`;
 
+// Every gift for the year in one shape: Stripe gifts from the Donate page (read only) and gifts entered here.
 async function gifts(env, r, withTest) {
   const { results } = await env.DB.prepare(
     `SELECT id, created_at, paid_at, status, amount_cents, fee_cents, paid_cents, refunded_cents, refunded_at, name, email, note, mode
      FROM donations WHERE status IN ('paid','refunded') AND COALESCE(paid_at, created_at) >= ? AND COALESCE(paid_at, created_at) < ?
-     ${withTest ? '' : `AND NOT ${GIFT_TEST}`} ORDER BY COALESCE(paid_at, created_at) DESC`
+     ${withTest ? '' : `AND NOT ${GIFT_TEST}`}`
   ).bind(r.from, r.to).all();
-  return results.map((g) => {
+  const online = results.map((g) => {
     const received = g.paid_cents != null ? g.paid_cents : g.amount_cents + (g.fee_cents || 0);
-    return Object.assign(g, { received_cents: received, net_cents: received - (g.refunded_cents || 0), test: g.mode !== 'live' });
+    return {
+      source: 'stripe',
+      id: g.id,
+      date: g.paid_at || g.created_at,
+      received_on: day(g.paid_at || g.created_at),
+      name: g.name,
+      email: g.email,
+      method: 'Card (Donate page)',
+      amount_cents: g.amount_cents,
+      fee_cents: g.fee_cents || 0,
+      received_cents: received,
+      refunded_cents: g.refunded_cents || 0,
+      net_cents: received - (g.refunded_cents || 0),
+      status: g.status,
+      note: g.note,
+      test: g.mode !== 'live',
+    };
   });
+  const { results: hand } = await env.DB.prepare(
+    `SELECT * FROM cfc_gifts WHERE received_on >= ? AND received_on < ?`
+  ).bind(`${r.y}-01-01`, `${r.y + 1}-01-01`).all();
+  const entered = hand.map((g) => ({
+    source: 'entered',
+    id: g.id,
+    date: Date.parse(g.received_on + 'T12:00:00Z'),
+    received_on: g.received_on,
+    name: g.donor_name,
+    email: g.donor_email,
+    phone: g.donor_phone,
+    address: g.donor_address,
+    method: g.method,
+    reference: g.reference,
+    inkind_desc: g.inkind_desc,
+    purpose: g.purpose,
+    acknowledged_on: g.acknowledged_on,
+    amount_cents: g.amount_cents,
+    fee_cents: 0,
+    received_cents: g.amount_cents,
+    refunded_cents: 0,
+    net_cents: g.amount_cents,
+    status: 'received',
+    note: g.note,
+    file_name: g.file_name,
+    created_by: g.created_by,
+    test: false,
+  }));
+  return online.concat(entered).sort((a, b) => b.date - a.date);
+}
+
+function readGift(form) {
+  const g = {
+    received_on: clean(form.get('received_on'), 10),
+    donor_name: clean(form.get('donor_name'), 200),
+    donor_email: clean(form.get('donor_email'), 200),
+    donor_phone: clean(form.get('donor_phone'), 40),
+    donor_address: clean(form.get('donor_address'), 400),
+    amount_cents: centsFrom(form.get('amount')),
+    method: clean(form.get('method'), 60),
+    reference: clean(form.get('reference'), 120),
+    inkind_desc: clean(form.get('inkind_desc'), 1000),
+    purpose: clean(form.get('purpose'), 200),
+    acknowledged_on: clean(form.get('acknowledged_on'), 10),
+    note: clean(form.get('note'), 1000),
+  };
+  if (!isDate(g.received_on)) return { error: 'Enter the date the gift was received.' };
+  if (!g.donor_name) return { error: 'Enter who gave it (or "Anonymous").' };
+  if (g.amount_cents == null || g.amount_cents <= 0) return { error: 'Enter the amount, like 100.00. For goods or services, enter their fair value.' };
+  if (!GIFT_METHODS.includes(g.method)) return { error: 'Pick how it was given.' };
+  if (g.method === INKIND && !g.inkind_desc) return { error: 'Describe the goods or services that were given.' };
+  if (g.acknowledged_on && !isDate(g.acknowledged_on)) return { error: 'The thank-you date does not look right.' };
+  if (g.donor_email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(g.donor_email)) return { error: 'That email does not look right.' };
+  return { g };
+}
+
+async function saveGift(request, env, admin) {
+  const form = await request.formData();
+  const { g, error } = readGift(form);
+  if (error) return json({ error }, 400);
+  let up;
+  try {
+    up = await putFile(env, 'gifts', form.get('file'));
+  } catch {
+    return json({ error: 'That file is over 25 MB.' }, 400);
+  }
+  const cols = ['received_on', 'donor_name', 'donor_email', 'donor_phone', 'donor_address', 'amount_cents', 'method', 'reference', 'inkind_desc', 'purpose', 'acknowledged_on', 'note'];
+  const vals = cols.map((c) => (g[c] === '' ? null : g[c]));
+  const id = clean(form.get('id'), 60);
+  const now = Date.now();
+  if (id) {
+    const old = await env.DB.prepare('SELECT file_key FROM cfc_gifts WHERE id = ?').bind(id).first();
+    if (!old) return json({ error: 'That gift is gone.' }, 404);
+    await env.DB.prepare(
+      `UPDATE cfc_gifts SET ${cols.map((c) => c + '=?').join(', ')}, updated_at=? ${up ? ', file_key=?, file_name=?' : ''} WHERE id=?`
+    ).bind(...vals, now, ...(up ? [up.key, up.name] : []), id).run();
+    if (up && old.file_key) await env.DOCS.delete(old.file_key);
+    return json({ ok: true, id });
+  }
+  const newId = crypto.randomUUID();
+  await env.DB.prepare(
+    `INSERT INTO cfc_gifts (id, ${cols.join(', ')}, file_key, file_name, created_by, created_at) VALUES (?, ${cols.map(() => '?').join(', ')}, ?, ?, ?, ?)`
+  ).bind(newId, ...vals, up ? up.key : null, up ? up.name : null, admin.name, now).run();
+  return json({ ok: true, id: newId });
+}
+
+async function deleteGift(request, env) {
+  const { id } = await request.json().catch(() => ({}));
+  const row = await env.DB.prepare('SELECT file_key FROM cfc_gifts WHERE id = ?').bind(String(id || '')).first();
+  if (!row) return json({ error: 'not_found' }, 404);
+  await env.DB.prepare('DELETE FROM cfc_gifts WHERE id = ?').bind(id).run();
+  if (row.file_key) await env.DOCS.delete(row.file_key);
+  return json({ ok: true });
 }
 
 function orderLines(items) {
@@ -413,6 +546,8 @@ async function sendFile(url, env) {
   const row =
     kind === 'receipt'
       ? await env.DB.prepare('SELECT receipt_key AS k, receipt_name AS n FROM cfc_expenses WHERE id = ?').bind(id).first()
+      : kind === 'gift'
+      ? await env.DB.prepare('SELECT file_key AS k, file_name AS n FROM cfc_gifts WHERE id = ?').bind(id).first()
       : await env.DB.prepare('SELECT file_key AS k, file_name AS n FROM cfc_documents WHERE id = ?').bind(id).first();
   if (!row || !row.k) return new Response('Not found', { status: 404 });
   const obj = await env.DOCS.get(row.k);
@@ -450,7 +585,13 @@ async function summary(env, r, withTest) {
   const expenseCents = sum(ex, (x) => x.amount_cents);
   return {
     year: r.y,
-    gifts: { count: g.length, net_cents: giftsNet, refunded_cents: sum(g, (x) => x.refunded_cents || 0) },
+    gifts: {
+      count: g.length,
+      net_cents: giftsNet,
+      refunded_cents: sum(g, (x) => x.refunded_cents || 0),
+      online_cents: sum(g.filter((x) => x.source === 'stripe'), (x) => x.net_cents),
+      inkind_cents: sum(g.filter((x) => x.method === INKIND), (x) => x.net_cents),
+    },
     board_gifts: { count: boardGifts.length, cents: boardGiftCents },
     sales: {
       count: paid.length,
@@ -479,7 +620,7 @@ export async function handleApi(request, env, url) {
   if (p === '/api/logout' && post) return logout(request, env);
 
   const admin = await currentAdmin(request, env);
-  if (p === '/api/me') return json({ user: admin ? { name: admin.name } : null, categories: CATEGORIES, paid_how: PAID_HOW, folders: FOLDERS });
+  if (p === '/api/me') return json({ user: admin ? { name: admin.name } : null, categories: CATEGORIES, paid_how: PAID_HOW, folders: FOLDERS, gift_methods: GIFT_METHODS });
   if (!admin) return json({ error: 'signed_out' }, 401);
 
   const r = yearRange(url.searchParams.get('year') || new Date().getUTCFullYear());
@@ -488,13 +629,15 @@ export async function handleApi(request, env, url) {
 
   if (p === '/api/summary') return r ? json(await summary(env, r, withTest)) : json({ error: 'bad_year' }, 400);
 
+  if (p === '/api/gifts' && post) return saveGift(request, env, admin);
+  if (p === '/api/gifts/delete' && post) return deleteGift(request, env);
   if (p === '/api/gifts') {
     if (!r) return json({ error: 'bad_year' }, 400);
     const list = await gifts(env, r, withTest);
     if (asCsv)
       return csvResponse(`gifts-${r.y}.csv`, [
-        ['Date', 'Name', 'Email', 'Gift', 'Card fee covered', 'Received', 'Refunded', 'Net', 'Status', 'Note', 'Test'],
-        ...list.map((g) => [day(g.paid_at || g.created_at), g.name, g.email, money(g.amount_cents), money(g.fee_cents || 0), money(g.received_cents), money(g.refunded_cents || 0), money(g.net_cents), g.status, g.note, g.test ? 'yes' : '']),
+        ['Date', 'Donor', 'Email', 'Phone', 'Address', 'How given', 'Check or reference', 'Goods or services given', 'For', 'Gift', 'Card fee covered', 'Received', 'Refunded', 'Net', 'Status', 'Thank-you sent', 'Note', 'Source', 'Test'],
+        ...list.map((g) => [g.received_on, g.name, g.email, g.phone, g.address, g.method, g.reference, g.inkind_desc, g.purpose, money(g.amount_cents), money(g.fee_cents), money(g.received_cents), money(g.refunded_cents), money(g.net_cents), g.status, g.acknowledged_on, g.note, g.source === 'stripe' ? 'Donate page' : 'Entered by ' + (g.created_by || ''), g.test ? 'yes' : '']),
       ]);
     return json({ gifts: list });
   }

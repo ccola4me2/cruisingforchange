@@ -40,7 +40,7 @@
     const s = await api('/api/summary?' + q());
     const card = (label, cents, sub) => `<div class="card"><div class="hint">${label}</div><div class="big ${cents < 0 ? 'neg' : ''}">${usd(cents)}</div><div class="hint">${sub || ''}</div></div>`;
     $('ovCards').innerHTML =
-      card('Gifts received', s.gifts.net_cents, `${s.gifts.count} gift${s.gifts.count === 1 ? '' : 's'}${s.gifts.refunded_cents ? `, ${usd(s.gifts.refunded_cents)} refunded` : ''}`) +
+      card('Gifts received', s.gifts.net_cents, `${s.gifts.count} gift${s.gifts.count === 1 ? '' : 's'}: ${usd(s.gifts.online_cents)} online${s.gifts.inkind_cents ? `, ${usd(s.gifts.inkind_cents)} in goods or services` : ''}${s.gifts.refunded_cents ? `, ${usd(s.gifts.refunded_cents)} refunded` : ''}`) +
       card('Costs paid by board members as gifts', s.board_gifts.cents, `${s.board_gifts.count} expense${s.board_gifts.count === 1 ? '' : 's'}`) +
       card('Shop sales (before tax)', s.sales.net_cents, `${s.sales.count} paid order${s.sales.count === 1 ? '' : 's'}, ${usd(s.sales.tax_cents)} sales tax held for the state`) +
       card('Expenses', s.expenses.cents, `${s.expenses.count} entered`) +
@@ -58,16 +58,50 @@
   }
 
   // ---------- gifts ----------
+  let giftList = [];
   async function loadGifts() {
     $('giftsCsv').href = '/api/gifts?format=csv&' + q();
-    const { gifts } = await api('/api/gifts?' + q());
-    $('giftsBody').innerHTML = gifts.length
-      ? gifts.map((g) => `<tr><td>${day(g.paid_at || g.created_at)}</td><td>${esc(g.name || 'Anonymous')}<div class="hint">${esc(g.email)}</div></td>
-          <td class="num">${usd(g.amount_cents)}</td><td class="num">${usd(g.received_cents)}</td><td class="num">${g.refunded_cents ? usd(g.refunded_cents) : ''}</td>
-          <td class="num">${usd(g.net_cents)}</td><td>${pill(g.status, g.test)}</td><td>${esc(g.note)}</td></tr>`).join('')
-      : `<tr><td colspan="8" class="empty">No gifts for this year yet.</td></tr>`;
-    const net = gifts.reduce((t, g) => t + g.net_cents, 0);
-    $('giftsFoot').innerHTML = gifts.length ? `<tr><td colspan="5">Total</td><td class="num">${usd(net)}</td><td colspan="2"></td></tr>` : '';
+    ({ gifts: giftList } = await api('/api/gifts?' + q()));
+    $('giftsBody').innerHTML = giftList.length
+      ? giftList.map((g) => {
+          const how = `${esc(g.method)}${g.reference ? `<div class="hint">${esc(g.reference)}</div>` : ''}${g.inkind_desc ? `<div class="hint">${esc(g.inkind_desc)}</div>` : ''}`;
+          const who = `${esc(g.name || 'Anonymous')}<div class="hint">${esc([g.email, g.phone].filter(Boolean).join(' · '))}</div>${g.purpose ? `<div class="hint">For: ${esc(g.purpose)}</div>` : ''}${g.note ? `<div class="hint">${esc(g.note)}</div>` : ''}`;
+          const ack = g.source === 'stripe' ? '<span class="hint">Emailed</span>' : g.acknowledged_on ? ymd(g.acknowledged_on) : g.net_cents >= 25000 ? '<span class="pill reserved">Needed</span>' : '<span class="hint">Not yet</span>';
+          const tools = g.source === 'stripe'
+            ? `${pill(g.status, g.test)}`
+            : `${g.file_name ? `<a href="/api/file?kind=gift&view=1&id=${encodeURIComponent(g.id)}" target="_blank" rel="noopener">Copy</a> &nbsp; ` : ''}<button class="link" data-giftedit="${esc(g.id)}">Edit</button> &nbsp; <button class="link" data-giftdel="${esc(g.id)}" style="color:var(--red);">Delete</button>`;
+          return `<tr><td>${ymd(g.received_on)}</td><td>${who}</td><td>${how}</td><td class="num">${usd(g.received_cents)}</td>
+            <td class="num">${g.refunded_cents ? usd(g.refunded_cents) : ''}</td><td class="num">${usd(g.net_cents)}</td><td>${ack}</td><td style="white-space:nowrap;">${tools}</td></tr>`;
+        }).join('')
+      : `<tr><td colspan="8" class="empty">No gifts for this year yet. Use "Add a gift" to enter a check, cash or donated item.</td></tr>`;
+    const net = giftList.reduce((t, g) => t + g.net_cents, 0);
+    $('giftsFoot').innerHTML = giftList.length ? `<tr><td colspan="5">Total</td><td class="num">${usd(net)}</td><td colspan="2"></td></tr>` : '';
+  }
+  function syncMethod() {
+    const f = $('giftForm');
+    const inkind = f.method.value === meta.gift_methods[5];
+    $('inkindWrap').hidden = !inkind;
+    $('refWrap').hidden = inkind || f.method.value === 'Cash';
+    $('amountLabel').textContent = inkind ? 'Fair value ($)' : 'Amount ($)';
+  }
+  function openGift(g) {
+    const f = $('giftForm');
+    f.reset();
+    $('giftMsg').textContent = '';
+    $('giftFormTitle').textContent = g ? 'Edit gift' : 'Add a gift';
+    f.id.value = g ? g.id : '';
+    f.received_on.value = g ? g.received_on : new Date().toISOString().slice(0, 10);
+    f.donor_name.value = g ? g.name || '' : '';
+    f.method.value = g ? g.method : meta.gift_methods[0];
+    f.amount.value = g ? (g.amount_cents / 100).toFixed(2) : '';
+    for (const k of ['reference', 'inkind_desc', 'purpose', 'acknowledged_on', 'note']) f[k].value = g ? g[k] || '' : '';
+    f.donor_email.value = g ? g.email || '' : '';
+    f.donor_phone.value = g ? g.phone || '' : '';
+    f.donor_address.value = g ? g.address || '' : '';
+    $('giftFileNow').textContent = g && g.file_name ? `On file: ${g.file_name}. Choose a file only to replace it.` : '';
+    syncMethod();
+    $('giftFormCard').hidden = false;
+    f.donor_name.focus();
   }
 
   // ---------- sales ----------
@@ -169,6 +203,13 @@
   // ---------- events ----------
   document.addEventListener('click', async (ev) => {
     const t = ev.target;
+    if (t.dataset.giftedit) openGift(giftList.find((g) => g.id === t.dataset.giftedit));
+    if (t.dataset.giftdel) {
+      const g = giftList.find((x) => x.id === t.dataset.giftdel);
+      if (!confirm(`Delete the ${usd(g.amount_cents)} gift from ${g.name}${g.file_name ? ' and its attached copy' : ''}? This cannot be undone.`)) return;
+      await api('/api/gifts/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: g.id }) }).catch((x) => alert(x.message));
+      loadGifts();
+    }
     if (t.dataset.edit) openExpense(expenses.find((e) => e.id === t.dataset.edit));
     if (t.dataset.del) {
       const e = expenses.find((x) => x.id === t.dataset.del);
@@ -199,6 +240,26 @@
     }
   });
 
+  $('giftNew').onclick = () => openGift(null);
+  $('giftCancel').onclick = () => ($('giftFormCard').hidden = true);
+  $('giftForm').method.onchange = syncMethod;
+  $('giftForm').onsubmit = async (ev) => {
+    ev.preventDefault();
+    $('giftSave').disabled = true;
+    $('giftMsg').className = 'wide msg';
+    $('giftMsg').textContent = 'Saving...';
+    try {
+      await api('/api/gifts', { method: 'POST', body: new FormData($('giftForm')) });
+      $('giftFormCard').hidden = true;
+      const y = $('giftForm').received_on.value.slice(0, 4);
+      if ($('year').querySelector(`option[value="${y}"]`)) $('year').value = y;
+      loadGifts();
+    } catch (x) {
+      $('giftMsg').className = 'wide msg err';
+      $('giftMsg').textContent = x.message;
+    }
+    $('giftSave').disabled = false;
+  };
   $('expNew').onclick = () => openExpense(null);
   $('expCancel').onclick = () => ($('expFormCard').hidden = true);
   $('expForm').paid_how.onchange = syncPaidBy;
@@ -275,6 +336,7 @@
     for (let y = now; y >= 2026; y--) $('year').insertAdjacentHTML('beforeend', `<option value="${y}">${y}</option>`);
     fillSelect($('expForm').category, meta.categories);
     fillSelect($('expForm').paid_how, meta.paid_how);
+    fillSelect($('giftForm').method, meta.gift_methods);
     show();
   })();
 })();

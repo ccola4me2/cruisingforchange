@@ -42,12 +42,34 @@
 
   <!-- Gifts -->
   <section data-pane="gifts" hidden>
-    <div class="row"><h1 class="grow">Gifts</h1><a class="btn ghost" id="giftsCsv" href="#">Download CSV</a></div>
-    <p class="lede">Gifts made on the Donate page and paid through Stripe. Received includes any card fee the donor chose to cover.</p>
+    <div class="row"><h1 class="grow">Gifts</h1><a class="btn ghost" id="giftsCsv" href="#">Download CSV</a><button id="giftNew">Add a gift</button></div>
+    <p class="lede">Gifts made on the Donate page come in by themselves. Add everything else here: checks, cash, Zelle, Venmo or PayPal, bank transfers and donated goods or services.</p>
+    <div class="card" id="giftFormCard" hidden style="margin-bottom:1.2rem;">
+      <h2 id="giftFormTitle">Add a gift</h2>
+      <form id="giftForm" class="form">
+        <input type="hidden" name="id">
+        <div><label>Date received</label><input type="date" name="received_on" required></div>
+        <div><label>Donor</label><input name="donor_name" placeholder="Name, business, or Anonymous" required></div>
+        <div><label>How it was given</label><select name="method" required></select></div>
+        <div><label id="amountLabel">Amount ($)</label><input name="amount" inputmode="decimal" placeholder="100.00" required></div>
+        <div id="refWrap"><label>Check number or reference</label><input name="reference" placeholder="Check 1042"></div>
+        <div class="wide" id="inkindWrap" hidden><label>Goods or services given</label><textarea name="inkind_desc" placeholder="Two signed guitars for the silent auction"></textarea><div class="hint">Enter the donor's fair value as the amount. The charity does not put a value in the thank-you letter for goods; the donor does that.</div></div>
+        <div><label>Email</label><input type="email" name="donor_email"></div>
+        <div><label>Phone</label><input name="donor_phone"></div>
+        <div class="wide"><label>Mailing address (for the thank-you letter)</label><input name="donor_address" placeholder="Street, city, state, ZIP"></div>
+        <div><label>Given for (optional)</label><input name="purpose" placeholder="Silent auction, general fund"></div>
+        <div><label>Thank-you letter sent on</label><input type="date" name="acknowledged_on"></div>
+        <div class="wide"><label>Note</label><textarea name="note"></textarea></div>
+        <div class="wide"><label>Copy of the check, letter or receipt (optional, up to 25 MB)</label><input type="file" name="file" accept=".pdf,image/*"><div class="hint" id="giftFileNow"></div></div>
+        <div class="wide row" style="margin:0;"><button type="submit" id="giftSave">Save</button><button type="button" class="ghost" id="giftCancel">Cancel</button></div>
+        <div class="wide msg" id="giftMsg" role="alert"></div>
+      </form>
+    </div>
     <div class="tablewrap"><table>
-      <thead><tr><th>Date</th><th>Donor</th><th class="num">Gift</th><th class="num">Received</th><th class="num">Refunded</th><th class="num">Net</th><th>Status</th><th>Note</th></tr></thead>
+      <thead><tr><th>Date</th><th>Donor</th><th>How given</th><th class="num">Received</th><th class="num">Refunded</th><th class="num">Net</th><th>Thank-you</th><th></th></tr></thead>
       <tbody id="giftsBody"></tbody><tfoot id="giftsFoot"></tfoot>
     </table></div>
+    <p class="hint">A gift of $250.00 or more needs a written thank-you from the charity before the donor files their taxes, so the donor can deduct it. Record the date you sent it.</p>
   </section>
 
   <!-- Shop sales -->
